@@ -162,7 +162,6 @@ CREATE TABLE zone_readings (
 SELECT extensions.create_parent(
     p_parent_table => 'public.zone_readings',
     p_control => 'recorded_at',
-    p_type => 'native',
     p_interval => '1 month',
     p_premake => 4
 );
@@ -181,7 +180,6 @@ CREATE TABLE vessel_readings (
 SELECT extensions.create_parent(
     p_parent_table => 'public.vessel_readings',
     p_control => 'recorded_at',
-    p_type => 'native',
     p_interval => '1 month',
     p_premake => 4
 );
@@ -200,7 +198,6 @@ CREATE TABLE climate_readings (
 SELECT extensions.create_parent(
     p_parent_table => 'public.climate_readings',
     p_control => 'recorded_at',
-    p_type => 'native',
     p_interval => '1 month',
     p_premake => 4
 );
