@@ -1,20 +1,20 @@
 # Floracle Database Architecture & Optimization
 
-This directory contains the database migration scripts and setup guide tailored for the **Floracle** project, specifically addressing the database architecture optimization requirements using **PostgreSQL + Supabase + pg_partman (Native Partitioning)** based on the deeply analyzed and updated 15-table ERD.
+This directory contains the database migration scripts and setup guide tailored for the **Floracle** project, specifically addressing the database architecture optimization requirements using **PostgreSQL + Supabase + pg_partman (Native Partitioning)** based on the deeply analyzed and updated 16-table ERD.
 
 ## Architectural Deliberations & Optimizations
 
 Based on the updated ERD, tech stack choices, and user stories, the following optimizations have been made following senior SWE best practices:
 
 ### 1. Database Naming Conventions & Schema Structure
-The schema has been fully expanded and updated to strictly follow the new ERD (15 tables). 
+The schema has been fully expanded and updated to strictly follow the new ERD (16 tables).
 - **Exact Plural Naming:** To adhere perfectly to the structural design, all tables use `snake_case` pluralization (e.g., `care_logs`, `zone_sensors`, `vessels`). **Note for the Backend Team:** Because Spring Boot defaults to singular table names, Katie will need to explicitly map the Java `@Entity` classes using `@Table(name = "vessels")`, etc.
 - **UUID Primary Keys:** The architecture has been migrated completely from sequential `BIGSERIAL` IDs to universally unique `UUID`s. The database handles this natively using `DEFAULT gen_random_uuid()`, ensuring secure, collision-free distributed ID generation.
 
 ### 2. Native Partitioning (pg_partman) for Time-Series Data
 Your responsibility includes maintaining virtually instant query times for historical sensor data. **CRITICAL UPDATE:** Supabase has officially deprecated TimescaleDB on new projects (Postgres 17+). To guarantee your project doesn't crash on deployment, I have architected the solution using the senior industry standard for modern Postgres: **Native Declarative Partitioning managed by `pg_partman`.**
 - The high-frequency time-series data is now split across two fully partitioned tables: `zone_readings` and `vessel_readings`. Both are natively partitioned by range on their `recorded_at` columns.
-- **Chunk Interval Strategy:** Using `pg_partman`, we instruct Postgres to automatically generate and manage `7-day` partition tables. This keeps active indexes in memory (RAM), avoiding costly disk I/O when fetching recent data for React Native visualizations.
+- **Chunk Interval Strategy:** Using `pg_partman`, we instruct Postgres to automatically generate and manage `1-month` partition tables. This keeps active indexes in memory (RAM), avoiding costly disk I/O when fetching recent data for React Native visualizations.
 - **Automated Maintenance (`pg_cron`):** `pg_partman` does not automatically create future partitions on its own. I have integrated `pg_cron` into the SQL migration to run an hourly background job (`run_maintenance_proc`) that guarantees future partitions are always created ahead of time, preventing your database from crashing.
 - **Composite Primary Key:** As per Native Partitioning constraints, the partitioning column (`recorded_at`) is included in the Primary Key (`id`, `recorded_at`).
 
