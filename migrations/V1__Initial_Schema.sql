@@ -159,7 +159,13 @@ CREATE TABLE zone_readings (
     CONSTRAINT fk_zone_readings_zone FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE CASCADE
 ) PARTITION BY RANGE (recorded_at);
 
-SELECT extensions.create_parent('public.zone_readings', 'recorded_at', 'native', '1 month', p_premake => 4);
+SELECT extensions.create_parent(
+    p_parent_table => 'public.zone_readings',
+    p_control => 'recorded_at',
+    p_type => 'native',
+    p_interval => 'monthly',
+    p_premake => 4
+);
 
 -- 15. Vessel Readings (Partitioned)
 CREATE TABLE vessel_readings (
@@ -172,7 +178,13 @@ CREATE TABLE vessel_readings (
     CONSTRAINT fk_vessel_readings_vessel FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
 ) PARTITION BY RANGE (recorded_at);
 
-SELECT extensions.create_parent('public.vessel_readings', 'recorded_at', 'native', '1 month', p_premake => 4);
+SELECT extensions.create_parent(
+    p_parent_table => 'public.vessel_readings',
+    p_control => 'recorded_at',
+    p_type => 'native',
+    p_interval => 'monthly',
+    p_premake => 4
+);
 
 -- 16. Climate Readings (Partitioned, New from Discord)
 CREATE TABLE climate_readings (
@@ -185,7 +197,13 @@ CREATE TABLE climate_readings (
     CONSTRAINT fk_climate_readings_climate FOREIGN KEY (climate_id) REFERENCES climates(id) ON DELETE CASCADE
 ) PARTITION BY RANGE (recorded_at);
 
-SELECT extensions.create_parent('public.climate_readings', 'recorded_at', 'native', '1 month', p_premake => 4);
+SELECT extensions.create_parent(
+    p_parent_table => 'public.climate_readings',
+    p_control => 'recorded_at',
+    p_type => 'native',
+    p_interval => 'monthly',
+    p_premake => 4
+);
 
 -- CRITICAL: pg_partman maintenance
 SELECT cron.schedule('pg_partman_maintenance', '@hourly', $$ CALL extensions.run_maintenance_proc(); $$);
