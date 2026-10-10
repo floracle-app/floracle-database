@@ -1,5 +1,15 @@
 -- Extensions pg_partman and pg_cron must be enabled via the Supabase UI before running this script.
 
+-- 0. Zip Codes Reference Lookup (For Open-Meteo Geocoding)
+CREATE TABLE zip_codes (
+    zip_code VARCHAR(10) PRIMARY KEY,
+    city VARCHAR(100),
+    state_code VARCHAR(10),
+    latitude DECIMAL(9, 6) NOT NULL,
+    longitude DECIMAL(9, 6) NOT NULL
+);
+CREATE INDEX idx_zip_codes_coords ON zip_codes (latitude, longitude);
+
 -- 1. Climates
 CREATE TABLE climates (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -172,6 +182,7 @@ CREATE TABLE vessel_readings (
     vessel_id UUID NOT NULL,
     soil_moisture INT,
     soil_temp DECIMAL,
+    reading_type VARCHAR(50),
     recorded_at TIMESTAMP NOT NULL,
     PRIMARY KEY (id, recorded_at),
     CONSTRAINT fk_vessel_readings_vessel FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE

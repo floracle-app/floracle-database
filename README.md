@@ -24,6 +24,12 @@ Your responsibility includes maintaining virtually instant query times for histo
 ### 4. Indexing for High-Performance Reads
 The mobile app relies on fetching historical metrics to plot via charts. Compound indexes `idx_zone_readings_zone_time` on `(zone_id, recorded_at DESC)`, `idx_vessel_readings_vessel_time` on `(vessel_id, recorded_at DESC)`, and `idx_climate_readings_climate_time` on `(climate_id, recorded_at DESC)` guarantee that queries fetching the latest readings use an Index-Only Scan, eliminating sequential scans entirely. Additionally, Foreign Key indexes (e.g., `idx_plants_vessel_id`, `idx_care_logs_plant_id`) were explicitly added to prevent table scans on high-traffic relation lookups.
 
+### 5. Zip Code Geocoding Reference (Free API Alternative)
+To prevent reliance on paid geolocation APIs (e.g. Google Maps) for weather forecasting, a local `zip_codes` reference table has been integrated.
+- **Data Sourcing:** The team should download the free, open-source SimpleMaps US Zip Codes CSV (`https://simplemaps.com/data/us-zips`).
+- **Data Ingestion:** Instead of writing a complex migration script, developers can effortlessly load this dataset directly into Supabase via the Supabase Dashboard UI using the "Import data from CSV" feature on the newly created `zip_codes` table.
+- **Backend Flow:** The Spring Boot API (`ZipCodeService`) directly queries this table to instantly map user-inputted Zip Codes to the precise Lat/Long coordinates required for the Open-Meteo climate API.
+
 ---
 
 ## Database Connection Requirements
