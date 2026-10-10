@@ -236,19 +236,22 @@ SELECT cron.schedule('cleanup_care_logs', '0 0 * * *', $$
     DELETE FROM care_logs WHERE logged_at < NOW() - INTERVAL '1 month';
 $$);
 
--- 2. Delete Sensor Readings older than 6 months for users who kept the default 180-day retention
-SELECT cron.schedule('cleanup_6mo_zone_readings', '0 0 * * *', $$
+-- 2. Delete Sensor Readings older than each user's data retention setting (default 180 days)
+SELECT cron.schedule('cleanup_zone_readings_retention', '0 0 * * *', $$
     DELETE FROM zone_readings zr
     USING zones z, users u
     WHERE zr.zone_id = z.id AND z.user_id = u.id 
-    AND u.data_retention_days = 180 
-    AND zr.recorded_at < NOW() - INTERVAL '6 months';
+    AND zr.recorded_at < NOW() - (COALESCE(u.data_retention_days, 180) * INTERVAL '1 day');
 $$);
 
-SELECT cron.schedule('cleanup_6mo_vessel_readings', '0 0 * * *', $$
+SELECT cron.schedule('cleanup_vessel_readings_retention', '0 0 * * *', $$
     DELETE FROM vessel_readings vr
     USING vessels v, zones z, users u
     WHERE vr.vessel_id = v.id AND v.zone_id = z.id AND z.user_id = u.id 
-    AND u.data_retention_days = 180 
-    AND vr.recorded_at < NOW() - INTERVAL '6 months';
+    AND vr.recorded_at < NOW() - (COALESCE(u.data_retention_days, 180) * INTERVAL '1 day');
+$$);
+
+-- 3. Delete Climate Readings older than 6 months (weather cache retention)
+SELECT cron.schedule('cleanup_climate_readings_6mo', '0 0 * * *', $$
+    DELETE FROM climate_readings WHERE recorded_at < NOW() - INTERVAL '6 months';
 $$);
