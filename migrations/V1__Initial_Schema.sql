@@ -1,73 +1,214 @@
 -- Extensions pg_partman and pg_cron must be enabled via the Supabase UI before running this script.
 
--- User Table
-CREATE TABLE "user" (
-    id BIGSERIAL PRIMARY KEY,
-    email VARCHAR(255) UNIQUE NOT NULL,
+-- 1. Climates
+CREATE TABLE climates (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    region_name VARCHAR(255),
+    latitude DECIMAL,
+    longitude DECIMAL
+);
+
+-- 2. Users (Included Discord updates & Data retention default)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    climate_id UUID,
+    first_name VARCHAR(255),
+    last_name VARCHAR(255),
+    email VARCHAR(255) UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    location VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+    unit_pref VARCHAR(50) DEFAULT 'imperial',
+    data_retention_days INT DEFAULT 180,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_users_climate FOREIGN KEY (climate_id) REFERENCES climates(id) ON DELETE SET NULL
 );
 
--- Sensor Table
-CREATE TABLE sensor (
-    id BIGSERIAL PRIMARY KEY,
-    calibration_low INT,
-    calibration_high INT,
-    paired_at TIMESTAMP,
-    last_seen_at TIMESTAMP
-);
-
--- Plant Table
-CREATE TABLE plant (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL,
-    sensor_id BIGINT, -- Nullable as a plant might not have a sensor yet
+-- 3. Zones
+CREATE TABLE zones (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
     name VARCHAR(255) NOT NULL,
+    type VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_zones_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 4. Zone Sensors
+CREATE TABLE zone_sensors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    zone_id UUID NOT NULL,
+    model VARCHAR(255),
+    paired_at TIMESTAMP,
+    CONSTRAINT fk_zone_sensors_zone FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE CASCADE
+);
+
+-- 5. Vessels
+CREATE TABLE vessels (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    zone_id UUID NOT NULL,
+    vessel_label VARCHAR(255),
+    soil_type VARCHAR(255),
+    vessel_size_l INT,
     photo_url VARCHAR(500),
-    species_id VARCHAR(100),
-    ideal_moisture_low DOUBLE PRECISION,
-    ideal_moisture_high DOUBLE PRECISION,
-    ideal_temp_low DOUBLE PRECISION,
-    ideal_temp_high DOUBLE PRECISION,
-    CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES "user"(id) ON DELETE CASCADE,
-    CONSTRAINT fk_sensor FOREIGN KEY (sensor_id) REFERENCES sensor(id) ON DELETE SET NULL
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_vessels_zone FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE CASCADE
 );
 
--- Sensor Reading Table (Native Partitioning for pg_partman)
-CREATE TABLE sensor_reading (
-    id BIGSERIAL,
-    sensor_id BIGINT NOT NULL,
-    "timestamp" TIMESTAMP NOT NULL,
-    soil_humidity_raw INT,
-    soil_humidity_clean DOUBLE PRECISION,
-    soil_conductivity_raw INT,
-    soil_conductivity_clean DOUBLE PRECISION,
-    light_raw INT,
-    light_clean DOUBLE PRECISION,
-    env_humidity_raw INT,
-    env_humidity_clean DOUBLE PRECISION,
-    env_temp_raw INT,
-    env_temp_clean DOUBLE PRECISION,
-    -- For partitioning, the partition key must be part of the primary key
-    PRIMARY KEY (id, "timestamp"),
-    CONSTRAINT fk_reading_sensor FOREIGN KEY (sensor_id) REFERENCES sensor(id) ON DELETE CASCADE
-) PARTITION BY RANGE ("timestamp");
-
--- Convert sensor_reading to use pg_partman to auto-generate 7-day chunks
-SELECT extensions.create_parent(
-    p_parent_table => 'public.sensor_reading',
-    p_control => 'timestamp',
-    p_interval => '7 days',
-    p_premake => 4
+-- 6. Plants
+CREATE TABLE plants (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vessel_id UUID NOT NULL,
+    nickname VARCHAR(255),
+    common_name VARCHAR(255),
+    species VARCHAR(255),
+    care_level VARCHAR(255),
+    maintenance VARCHAR(255),
+    watering_benchmark_days INT,
+    poisonous_to_humans BOOLEAN,
+    poisonous_to_pets BOOLEAN,
+    description TEXT,
+    light_min INT,
+    light_max INT,
+    moisture_min INT,
+    moisture_max INT,
+    humidity_min INT,
+    humidity_max INT,
+    temp_min INT,
+    temp_max INT,
+    default_photo_url VARCHAR(500),
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_plants_vessel FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
 );
 
--- CRITICAL: pg_partman requires a cron job to continually generate future partitions.
--- Without this, your database will CRASH with a "no partition found" error after 4 weeks.
-SELECT cron.schedule('pg_partman_maintenance', '@hourly', $$
-    CALL extensions.run_maintenance_proc();
+-- 7. Vessel Sensors
+CREATE TABLE vessel_sensors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vessel_id UUID NOT NULL,
+    model VARCHAR(255),
+    dry_val INT,
+    wet_val INT,
+    paired_at TIMESTAMP,
+    last_calibrated TIMESTAMP,
+    CONSTRAINT fk_vessel_sensors_vessel FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
+);
+
+-- 8. Care Action Types
+CREATE TABLE care_action_types (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(255),
+    description VARCHAR(500)
+);
+
+-- 9. Care Logs
+CREATE TABLE care_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plant_id UUID NOT NULL,
+    action_type_id UUID NOT NULL,
+    note VARCHAR(500),
+    logged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_care_logs_plant FOREIGN KEY (plant_id) REFERENCES plants(id) ON DELETE CASCADE,
+    CONSTRAINT fk_care_logs_action FOREIGN KEY (action_type_id) REFERENCES care_action_types(id) ON DELETE RESTRICT
+);
+
+-- 10. Alert Types
+CREATE TABLE alert_types (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(255),
+    severity VARCHAR(100),
+    description VARCHAR(500)
+);
+
+-- 11. Alerts
+CREATE TABLE alerts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plant_id UUID NOT NULL,
+    alert_type_id UUID NOT NULL,
+    message VARCHAR(500),
+    due_at TIMESTAMP,
+    resolved BOOLEAN DEFAULT FALSE,
+    CONSTRAINT fk_alerts_plant FOREIGN KEY (plant_id) REFERENCES plants(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alerts_type FOREIGN KEY (alert_type_id) REFERENCES alert_types(id) ON DELETE RESTRICT
+);
+
+-- 12. Prediction Types
+CREATE TABLE prediction_types (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(255)
+);
+
+-- 13. Watering Predictions
+CREATE TABLE watering_predictions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vessel_id UUID NOT NULL,
+    prediction_type_id UUID,
+    predicted_date DATE,
+    predicted_at TIMESTAMP,
+    confidence DECIMAL,
+    CONSTRAINT fk_predictions_vessel FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE,
+    CONSTRAINT fk_predictions_type FOREIGN KEY (prediction_type_id) REFERENCES prediction_types(id) ON DELETE SET NULL
+);
+
+-- 14. Zone Readings (Partitioned)
+CREATE TABLE zone_readings (
+    id UUID DEFAULT gen_random_uuid(),
+    zone_id UUID NOT NULL,
+    light INT,
+    air_temp DECIMAL,
+    air_humidity DECIMAL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (id, recorded_at),
+    CONSTRAINT fk_zone_readings_zone FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE CASCADE
+) PARTITION BY RANGE (recorded_at);
+
+SELECT extensions.create_parent('public.zone_readings', 'recorded_at', 'native', '7 days', p_premake => 4);
+
+-- 15. Vessel Readings (Partitioned)
+CREATE TABLE vessel_readings (
+    id UUID DEFAULT gen_random_uuid(),
+    vessel_id UUID NOT NULL,
+    soil_moisture INT,
+    soil_temp DECIMAL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (id, recorded_at),
+    CONSTRAINT fk_vessel_readings_vessel FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
+) PARTITION BY RANGE (recorded_at);
+
+SELECT extensions.create_parent('public.vessel_readings', 'recorded_at', 'native', '7 days', p_premake => 4);
+
+-- 16. Climate Readings (Partitioned, New from Discord)
+CREATE TABLE climate_readings (
+    id UUID DEFAULT gen_random_uuid(),
+    climate_id UUID NOT NULL,
+    temp DECIMAL,
+    humidity DECIMAL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (id, recorded_at),
+    CONSTRAINT fk_climate_readings_climate FOREIGN KEY (climate_id) REFERENCES climates(id) ON DELETE CASCADE
+) PARTITION BY RANGE (recorded_at);
+
+SELECT extensions.create_parent('public.climate_readings', 'recorded_at', 'native', '7 days', p_premake => 4);
+
+-- CRITICAL: pg_partman maintenance
+SELECT cron.schedule('pg_partman_maintenance', '@hourly', $$ CALL extensions.run_maintenance_proc(); $$);
+
+-- CRITICAL: Data Retention Cleanup Jobs (From 10/07 Meeting Notes)
+-- 1. Delete Care Logs older than 1 month
+SELECT cron.schedule('cleanup_care_logs', '0 0 * * *', $$
+    DELETE FROM care_logs WHERE logged_at < NOW() - INTERVAL '1 month';
 $$);
 
--- Create indexes for performance optimization on frequent dashboard queries
-CREATE INDEX idx_sensor_reading_sensor_time ON sensor_reading (sensor_id, "timestamp" DESC);
-CREATE INDEX idx_plant_user_id ON plant (user_id);
+-- 2. Delete Sensor Readings older than 6 months for users who kept the default 180-day retention
+SELECT cron.schedule('cleanup_6mo_zone_readings', '0 0 * * *', $$
+    DELETE FROM zone_readings zr
+    USING zones z, users u
+    WHERE zr.zone_id = z.id AND z.user_id = u.id 
+    AND u.data_retention_days = 180 
+    AND zr.recorded_at < NOW() - INTERVAL '6 months';
+$$);
+
+SELECT cron.schedule('cleanup_6mo_vessel_readings', '0 0 * * *', $$
+    DELETE FROM vessel_readings vr
+    USING vessels v, zones z, users u
+    WHERE vr.vessel_id = v.id AND v.zone_id = z.id AND z.user_id = u.id 
+    AND u.data_retention_days = 180 
+    AND vr.recorded_at < NOW() - INTERVAL '6 months';
+$$);
