@@ -196,8 +196,13 @@ CREATE INDEX idx_vessel_readings_vessel_time ON vessel_readings (vessel_id, reco
 CREATE INDEX idx_climate_readings_climate_time ON climate_readings (climate_id, recorded_at DESC);
 
 -- Foreign Key Indexes to prevent sequential scans on relations
+CREATE INDEX idx_users_climate_id ON users (climate_id);
+CREATE INDEX idx_zones_user_id ON zones (user_id);
+CREATE INDEX idx_zone_sensors_zone_id ON zone_sensors (zone_id);
 CREATE INDEX idx_vessels_zone_id ON vessels (zone_id);
 CREATE INDEX idx_plants_vessel_id ON plants (vessel_id);
+CREATE INDEX idx_vessel_sensors_vessel_id ON vessel_sensors (vessel_id);
+CREATE INDEX idx_watering_predictions_vessel_id ON watering_predictions (vessel_id);
 CREATE INDEX idx_care_logs_plant_id ON care_logs (plant_id);
 CREATE INDEX idx_alerts_plant_id ON alerts (plant_id);
 
