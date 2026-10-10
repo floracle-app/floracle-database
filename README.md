@@ -13,7 +13,7 @@ The schema has been fully expanded and updated to strictly follow the new ERD (1
 
 ### 2. Native Partitioning (pg_partman) for Time-Series Data
 Your responsibility includes maintaining virtually instant query times for historical sensor data. **CRITICAL UPDATE:** Supabase has officially deprecated TimescaleDB on new projects (Postgres 17+). To guarantee your project doesn't crash on deployment, I have architected the solution using the senior industry standard for modern Postgres: **Native Declarative Partitioning managed by `pg_partman`.**
-- The high-frequency time-series data is now split across two fully partitioned tables: `zone_readings` and `vessel_readings`. Both are natively partitioned by range on their `recorded_at` columns.
+- The high-frequency time-series data is now split across three fully partitioned tables: `zone_readings`, `vessel_readings`, and `climate_readings`. All three are natively partitioned by range on their `recorded_at` columns.
 - **Chunk Interval Strategy:** Using `pg_partman`, we instruct Postgres to automatically generate and manage `1-month` partition tables. This keeps active indexes in memory (RAM), avoiding costly disk I/O when fetching recent data for React Native visualizations.
 - **Automated Maintenance (`pg_cron`):** `pg_partman` does not automatically create future partitions on its own. I have integrated `pg_cron` into the SQL migration to run an hourly background job (`run_maintenance_proc`) that guarantees future partitions are always created ahead of time, preventing your database from crashing.
 - **Composite Primary Key:** As per Native Partitioning constraints, the partitioning column (`recorded_at`) is included in the Primary Key (`id`, `recorded_at`).
@@ -22,7 +22,7 @@ Your responsibility includes maintaining virtually instant query times for histo
 - Strict Foreign Keys (`ON DELETE CASCADE`, `ON DELETE SET NULL`, and `ON DELETE RESTRICT`) have been added. For example, if a `vessel` is deleted, all its `care_logs` and `vessel_readings` are automatically cleaned up. Lookups for static configurations like `care_action_types` are strictly restricted from deletion if they are in use.
 
 ### 4. Indexing for High-Performance Reads
-The mobile app relies on fetching historical metrics to plot via charts. Compound indexes `idx_zone_readings_zone_time` on `(zone_id, recorded_at DESC)` and `idx_vessel_readings_vessel_time` on `(vessel_id, recorded_at DESC)` guarantee that queries fetching the latest readings use an Index-Only Scan, eliminating sequential scans entirely.
+The mobile app relies on fetching historical metrics to plot via charts. Compound indexes `idx_zone_readings_zone_time` on `(zone_id, recorded_at DESC)`, `idx_vessel_readings_vessel_time` on `(vessel_id, recorded_at DESC)`, and `idx_climate_readings_climate_time` on `(climate_id, recorded_at DESC)` guarantee that queries fetching the latest readings use an Index-Only Scan, eliminating sequential scans entirely. Additionally, Foreign Key indexes (e.g., `idx_plants_vessel_id`, `idx_care_logs_plant_id`) were explicitly added to prevent table scans on high-traffic relation lookups.
 
 ---
 

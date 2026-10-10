@@ -190,7 +190,17 @@ SELECT extensions.create_parent('public.climate_readings', 'recorded_at', 'nativ
 -- CRITICAL: pg_partman maintenance
 SELECT cron.schedule('pg_partman_maintenance', '@hourly', $$ CALL extensions.run_maintenance_proc(); $$);
 
--- CRITICAL: Data Retention Cleanup Jobs (From 10/07 Meeting Notes)
+-- Create indexes for performance optimization
+CREATE INDEX idx_zone_readings_zone_time ON zone_readings (zone_id, recorded_at DESC);
+CREATE INDEX idx_vessel_readings_vessel_time ON vessel_readings (vessel_id, recorded_at DESC);
+CREATE INDEX idx_climate_readings_climate_time ON climate_readings (climate_id, recorded_at DESC);
+
+-- Foreign Key Indexes to prevent sequential scans on relations
+CREATE INDEX idx_vessels_zone_id ON vessels (zone_id);
+CREATE INDEX idx_plants_vessel_id ON plants (vessel_id);
+CREATE INDEX idx_care_logs_plant_id ON care_logs (plant_id);
+CREATE INDEX idx_alerts_plant_id ON alerts (plant_id);
+
 -- 1. Delete Care Logs older than 1 month
 SELECT cron.schedule('cleanup_care_logs', '0 0 * * *', $$
     DELETE FROM care_logs WHERE logged_at < NOW() - INTERVAL '1 month';
