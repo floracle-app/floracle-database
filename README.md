@@ -8,7 +8,7 @@ Based on the updated ERD, tech stack choices, and user stories, the following op
 
 ### 1. Database Naming Conventions & Schema Structure
 The schema has been fully expanded and updated to strictly follow the new ERD (16 tables).
-- **Exact Plural Naming:** To adhere perfectly to the structural design, all tables use `snake_case` pluralization (e.g., `care_logs`, `zone_sensors`, `vessels`). **Note for the Backend Team:** Because Spring Boot defaults to singular table names, Katie will need to explicitly map the Java `@Entity` classes using `@Table(name = "vessels")`, etc.
+- **Standard Singular Naming:** In alignment with the Spring Boot backend architecture and the team's JPA `@Entity` models, all tables use `snake_case` singularization (e.g., `care_log`, `zone_sensor`, `vessel`, `zip_code`).
 - **UUID Primary Keys:** The architecture has been migrated completely from sequential `BIGSERIAL` IDs to universally unique `UUID`s. The database handles this natively using `DEFAULT gen_random_uuid()`, ensuring secure, collision-free distributed ID generation.
 
 ### 2. Native Partitioning (pg_partman) for Time-Series Data
