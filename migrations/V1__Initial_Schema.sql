@@ -56,7 +56,7 @@ CREATE TABLE vessels (
     zone_id UUID NOT NULL,
     vessel_label VARCHAR(255),
     soil_type VARCHAR(255),
-    vessel_size_l INT,
+    vessel_size INT,
     photo_url VARCHAR(500),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_vessels_zone FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE CASCADE
