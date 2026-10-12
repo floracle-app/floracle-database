@@ -1,6 +1,96 @@
--- Extensions pg_partman and pg_cron must be enabled via the Supabase UI before running this script.
+-- ============================================================================
+-- Floracle Database Architecture & Initial Schema
+-- Note: Enable pg_partman and pg_cron extensions in Supabase before running.
+-- ============================================================================
 
--- 0. Zip Code Reference Lookup (For Open-Meteo Geocoding)
+-- ============================================================================
+-- 0. CLEAN TEARDOWN (Ensures script is 100% idempotent and can be re-run safely)
+-- ============================================================================
+DO $$ 
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'partman' AND tablename = 'part_config') THEN
+        DELETE FROM partman.part_config WHERE parent_table LIKE 'public.%';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'extensions' AND tablename = 'part_config') THEN
+        DELETE FROM extensions.part_config WHERE parent_table LIKE 'public.%';
+    END IF;
+EXCEPTION WHEN OTHERS THEN
+    -- Ignore if partman is not installed
+END $$;
+
+-- Unschedule existing cron jobs to prevent duplicate schedule errors on re-run
+DO $$
+DECLARE
+    r RECORD;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'cron' AND tablename = 'job') THEN
+        FOR r IN (
+            SELECT jobid FROM cron.job 
+            WHERE jobname IN (
+                'pg_partman_maintenance',
+                'cleanup_care_log',
+                'cleanup_zone_reading_retention',
+                'cleanup_vessel_reading_retention',
+                'cleanup_climate_reading_6mo',
+                'cleanup_care_logs',
+                'cleanup_zone_readings_retention',
+                'cleanup_vessel_readings_retention',
+                'cleanup_climate_readings_6mo'
+            )
+        ) LOOP
+            PERFORM cron.unschedule(r.jobid);
+        END LOOP;
+    END IF;
+EXCEPTION WHEN OTHERS THEN
+    -- Ignore if cron is not installed
+END $$;
+
+-- Drop all partitioned tables and partition children
+DROP TABLE IF EXISTS public.zone_reading CASCADE;
+DROP TABLE IF EXISTS public.vessel_reading CASCADE;
+DROP TABLE IF EXISTS public.climate_reading CASCADE;
+DROP TABLE IF EXISTS public.zone_readings CASCADE;
+DROP TABLE IF EXISTS public.vessel_readings CASCADE;
+DROP TABLE IF EXISTS public.climate_readings CASCADE;
+
+-- Drop all singular tables
+DROP TABLE IF EXISTS public.zip_code CASCADE;
+DROP TABLE IF EXISTS public.alert CASCADE;
+DROP TABLE IF EXISTS public.alert_type CASCADE;
+DROP TABLE IF EXISTS public.care_log CASCADE;
+DROP TABLE IF EXISTS public.care_action_type CASCADE;
+DROP TABLE IF EXISTS public.watering_prediction CASCADE;
+DROP TABLE IF EXISTS public.prediction_type CASCADE;
+DROP TABLE IF EXISTS public.plant CASCADE;
+DROP TABLE IF EXISTS public.vessel_sensor CASCADE;
+DROP TABLE IF EXISTS public.zone_sensor CASCADE;
+DROP TABLE IF EXISTS public.vessel CASCADE;
+DROP TABLE IF EXISTS public.zone CASCADE;
+DROP TABLE IF EXISTS public."user" CASCADE;
+DROP TABLE IF EXISTS public.climate CASCADE;
+DROP TABLE IF EXISTS public.zone_data CASCADE;
+
+-- Drop any lingering plural tables
+DROP TABLE IF EXISTS public.zip_codes CASCADE;
+DROP TABLE IF EXISTS public.alerts CASCADE;
+DROP TABLE IF EXISTS public.alert_types CASCADE;
+DROP TABLE IF EXISTS public.care_logs CASCADE;
+DROP TABLE IF EXISTS public.care_action_types CASCADE;
+DROP TABLE IF EXISTS public.watering_predictions CASCADE;
+DROP TABLE IF EXISTS public.prediction_types CASCADE;
+DROP TABLE IF EXISTS public.plants CASCADE;
+DROP TABLE IF EXISTS public.vessel_sensors CASCADE;
+DROP TABLE IF EXISTS public.zone_sensors CASCADE;
+DROP TABLE IF EXISTS public.vessels CASCADE;
+DROP TABLE IF EXISTS public.zones CASCADE;
+DROP TABLE IF EXISTS public.users CASCADE;
+DROP TABLE IF EXISTS public.climates CASCADE;
+
+-- ============================================================================
+-- 1. BASE APPLICATION TABLES (Singular Naming matching Spring Boot @Table)
+-- ============================================================================
+
+-- Zip Code Reference Lookup (For Open-Meteo Geocoding)
 CREATE TABLE zip_code (
     zip_code VARCHAR(10) PRIMARY KEY,
     latitude DECIMAL NOT NULL,
@@ -8,7 +98,7 @@ CREATE TABLE zip_code (
 );
 CREATE INDEX idx_zip_code_coords ON zip_code (latitude, longitude);
 
--- 1. Climates
+-- Climate Baselines
 CREATE TABLE climate (
     region_id VARCHAR(30) PRIMARY KEY,
     latitude DECIMAL NOT NULL,
@@ -20,7 +110,7 @@ CREATE TABLE climate (
     last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 2. Users
+-- Users (Double-quoted because 'user' is a reserved keyword in PostgreSQL)
 CREATE TABLE "user" (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     climate_id VARCHAR(30),
@@ -41,7 +131,7 @@ CREATE TABLE "user" (
     CONSTRAINT fk_user_climate FOREIGN KEY (climate_id) REFERENCES climate(region_id) ON DELETE SET NULL
 );
 
--- 3. Zones
+-- Zones
 CREATE TABLE zone (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL,
@@ -50,7 +140,7 @@ CREATE TABLE zone (
     CONSTRAINT fk_zone_user FOREIGN KEY (user_id) REFERENCES "user"(id) ON DELETE CASCADE
 );
 
--- 4. Zone Sensors
+-- Zone Sensors
 CREATE TABLE zone_sensor (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     zone_id UUID NOT NULL,
@@ -59,7 +149,7 @@ CREATE TABLE zone_sensor (
     CONSTRAINT fk_zone_sensor_zone FOREIGN KEY (zone_id) REFERENCES zone(id) ON DELETE CASCADE
 );
 
--- 5. Vessels
+-- Vessels (Pots)
 CREATE TABLE vessel (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     zone_id UUID NOT NULL,
@@ -71,7 +161,7 @@ CREATE TABLE vessel (
     CONSTRAINT fk_vessel_zone FOREIGN KEY (zone_id) REFERENCES zone(id) ON DELETE CASCADE
 );
 
--- 6. Plants
+-- Plants
 CREATE TABLE plant (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     vessel_id UUID NOT NULL,
@@ -97,7 +187,7 @@ CREATE TABLE plant (
     CONSTRAINT fk_plant_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE
 );
 
--- 7. Vessel Sensors
+-- Vessel Sensors
 CREATE TABLE vessel_sensor (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     vessel_id UUID NOT NULL,
@@ -109,14 +199,14 @@ CREATE TABLE vessel_sensor (
     CONSTRAINT fk_vessel_sensor_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE
 );
 
--- 8. Care Action Types
+-- Care Action Types
 CREATE TABLE care_action_type (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(255),
     description VARCHAR(500)
 );
 
--- 9. Care Logs
+-- Care Logs
 CREATE TABLE care_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plant_id UUID NOT NULL,
@@ -127,7 +217,7 @@ CREATE TABLE care_log (
     CONSTRAINT fk_care_log_action FOREIGN KEY (action_type_id) REFERENCES care_action_type(id) ON DELETE RESTRICT
 );
 
--- 10. Alert Types
+-- Alert Types
 CREATE TABLE alert_type (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(255),
@@ -135,7 +225,7 @@ CREATE TABLE alert_type (
     description VARCHAR(500)
 );
 
--- 11. Alerts
+-- Alerts
 CREATE TABLE alert (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plant_id UUID NOT NULL,
@@ -147,13 +237,13 @@ CREATE TABLE alert (
     CONSTRAINT fk_alert_type FOREIGN KEY (alert_type_id) REFERENCES alert_type(id) ON DELETE RESTRICT
 );
 
--- 12. Prediction Types
+-- Prediction Types
 CREATE TABLE prediction_type (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(255)
 );
 
--- 13. Watering Predictions
+-- Watering Predictions
 CREATE TABLE watering_prediction (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     vessel_id UUID NOT NULL,
@@ -165,7 +255,11 @@ CREATE TABLE watering_prediction (
     CONSTRAINT fk_watering_prediction_type FOREIGN KEY (prediction_type_id) REFERENCES prediction_type(id) ON DELETE SET NULL
 );
 
--- 14. Zone Readings (Partitioned)
+-- ============================================================================
+-- 2. TIME-SERIES PARTITIONED TABLES (Managed via pg_partman)
+-- ============================================================================
+
+-- Zone Readings (Partitioned)
 CREATE TABLE zone_reading (
     id UUID DEFAULT gen_random_uuid(),
     zone_id UUID NOT NULL,
@@ -184,7 +278,7 @@ SELECT extensions.create_parent(
     p_premake => 4
 );
 
--- 15. Vessel Readings (Partitioned)
+-- Vessel Readings (Partitioned)
 CREATE TABLE vessel_reading (
     id UUID DEFAULT gen_random_uuid(),
     vessel_id UUID NOT NULL,
@@ -203,7 +297,7 @@ SELECT extensions.create_parent(
     p_premake => 4
 );
 
--- 16. Climate Readings (Partitioned)
+-- Climate Readings (Partitioned)
 CREATE TABLE climate_reading (
     id UUID DEFAULT gen_random_uuid(),
     climate_id VARCHAR(30) NOT NULL,
@@ -221,10 +315,14 @@ SELECT extensions.create_parent(
     p_premake => 4
 );
 
--- CRITICAL: pg_partman maintenance
+-- Hourly pg_partman Partition Maintenance Procedure
 SELECT cron.schedule('pg_partman_maintenance', '@hourly', $$ CALL extensions.run_maintenance_proc(); $$);
 
--- Performance Indexes
+-- ============================================================================
+-- 3. INDEXING FOR PERFORMANCE (Eliminating Sequential Scans)
+-- ============================================================================
+
+-- Compound Time-Series Read Indexes
 CREATE INDEX idx_zone_reading_zone_time ON zone_reading (zone_id, recorded_at DESC);
 CREATE INDEX idx_vessel_reading_vessel_time ON vessel_reading (vessel_id, recorded_at DESC);
 CREATE INDEX idx_climate_reading_climate_time ON climate_reading (climate_id, recorded_at DESC);
@@ -240,11 +338,16 @@ CREATE INDEX idx_watering_prediction_vessel_id ON watering_prediction (vessel_id
 CREATE INDEX idx_care_log_plant_id ON care_log (plant_id);
 CREATE INDEX idx_alert_plant_id ON alert (plant_id);
 
--- Automated Data Retention Cleanup
+-- ============================================================================
+-- 4. AUTOMATED DATA RETENTION CLEANUP (Daily pg_cron Jobs)
+-- ============================================================================
+
+-- 1. Purge Care Logs older than 30 days
 SELECT cron.schedule('cleanup_care_log', '0 0 * * *', $$
     DELETE FROM care_log WHERE logged_at < NOW() - INTERVAL '1 month';
 $$);
 
+-- 2. Purge Zone Readings dynamically per user's data retention setting (default 180 days)
 SELECT cron.schedule('cleanup_zone_reading_retention', '0 0 * * *', $$
     DELETE FROM zone_reading zr
     USING zone z, "user" u
@@ -252,6 +355,7 @@ SELECT cron.schedule('cleanup_zone_reading_retention', '0 0 * * *', $$
     AND zr.recorded_at < NOW() - (COALESCE(u.data_retention_days, 180) * INTERVAL '1 day');
 $$);
 
+-- 3. Purge Vessel Readings dynamically per user's data retention setting (default 180 days)
 SELECT cron.schedule('cleanup_vessel_reading_retention', '0 0 * * *', $$
     DELETE FROM vessel_reading vr
     USING vessel v, zone z, "user" u
@@ -259,6 +363,12 @@ SELECT cron.schedule('cleanup_vessel_reading_retention', '0 0 * * *', $$
     AND vr.recorded_at < NOW() - (COALESCE(u.data_retention_days, 180) * INTERVAL '1 day');
 $$);
 
+-- 4. Purge Climate Readings weather cache older than 6 months
 SELECT cron.schedule('cleanup_climate_reading_6mo', '0 0 * * *', $$
     DELETE FROM climate_reading WHERE recorded_at < NOW() - INTERVAL '6 months';
 $$);
+
+-- ============================================================================
+-- 5. ROW LEVEL SECURITY (Properly quoted for reserved 'user' keyword)
+-- ============================================================================
+ALTER TABLE "user" ENABLE ROW LEVEL SECURITY;
