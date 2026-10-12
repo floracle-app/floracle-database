@@ -12,24 +12,35 @@ CREATE INDEX idx_zip_codes_coords ON zip_codes (latitude, longitude);
 
 -- 1. Climates
 CREATE TABLE climates (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    region_name VARCHAR(255),
-    latitude DECIMAL,
-    longitude DECIMAL
+    region_id VARCHAR(30) PRIMARY KEY,
+    latitude DECIMAL NOT NULL,
+    longitude DECIMAL NOT NULL,
+    winter_solar_avg DECIMAL,
+    summer_solar_avg DECIMAL,
+    min_temp_c DECIMAL,
+    max_temp_c DECIMAL,
+    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 2. Users (Included Discord updates & Data retention default)
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    climate_id UUID,
+    climate_id VARCHAR(30),
     first_name VARCHAR(255),
     last_name VARCHAR(255),
-    email VARCHAR(255) UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    unit_pref VARCHAR(50) DEFAULT 'imperial',
+    email VARCHAR(255) UNIQUE NOT NULL,
+    username VARCHAR(255) UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    zipcode VARCHAR(10),
+    theme VARCHAR(50) DEFAULT 'Dark',
+    notifications_enabled BOOLEAN DEFAULT TRUE,
     data_retention_days INT DEFAULT 180,
+    temp_unit VARCHAR(10) DEFAULT 'F',
+    light_unit VARCHAR(10) DEFAULT 'lux',
+    pot_size_unit VARCHAR(10) DEFAULT 'in',
+    session_id UUID,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_users_climate FOREIGN KEY (climate_id) REFERENCES climates(id) ON DELETE SET NULL
+    CONSTRAINT fk_users_climate FOREIGN KEY (climate_id) REFERENCES climates(region_id) ON DELETE SET NULL
 );
 
 -- 3. Zones
@@ -197,12 +208,12 @@ SELECT extensions.create_parent(
 -- 16. Climate Readings (Partitioned, New from Discord)
 CREATE TABLE climate_readings (
     id UUID DEFAULT gen_random_uuid(),
-    climate_id UUID NOT NULL,
+    climate_id VARCHAR(30) NOT NULL,
     temp DECIMAL,
     humidity DECIMAL,
     recorded_at TIMESTAMP NOT NULL,
     PRIMARY KEY (id, recorded_at),
-    CONSTRAINT fk_climate_readings_climate FOREIGN KEY (climate_id) REFERENCES climates(id) ON DELETE CASCADE
+    CONSTRAINT fk_climate_readings_climate FOREIGN KEY (climate_id) REFERENCES climates(region_id) ON DELETE CASCADE
 ) PARTITION BY RANGE (recorded_at);
 
 SELECT extensions.create_parent(
