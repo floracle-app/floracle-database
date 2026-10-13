@@ -153,6 +153,7 @@ CREATE TABLE zone_sensor (
 CREATE TABLE vessel (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     zone_id UUID NOT NULL,
+    plant_id UUID,
     vessel_label VARCHAR(255),
     soil_type VARCHAR(255),
     vessel_size INT,
@@ -164,7 +165,7 @@ CREATE TABLE vessel (
 -- Plants
 CREATE TABLE plant (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    vessel_id UUID NOT NULL,
+    vessel_id UUID,
     nickname VARCHAR(255),
     common_name VARCHAR(255),
     species VARCHAR(255),
@@ -184,8 +185,11 @@ CREATE TABLE plant (
     temp_max INT,
     default_photo_url VARCHAR(500),
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_plant_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE
+    CONSTRAINT fk_plant_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE SET NULL
 );
+
+-- Optional circular link constraint for vessel.plant_id
+ALTER TABLE vessel ADD CONSTRAINT fk_vessel_plant FOREIGN KEY (plant_id) REFERENCES plant(id) ON DELETE SET NULL;
 
 -- Vessel Sensors
 CREATE TABLE vessel_sensor (
@@ -332,6 +336,7 @@ CREATE INDEX idx_user_climate_id ON "user" (climate_id);
 CREATE INDEX idx_zone_user_id ON zone (user_id);
 CREATE INDEX idx_zone_sensor_zone_id ON zone_sensor (zone_id);
 CREATE INDEX idx_vessel_zone_id ON vessel (zone_id);
+CREATE INDEX idx_vessel_plant_id ON vessel (plant_id);
 CREATE INDEX idx_plant_vessel_id ON plant (vessel_id);
 CREATE INDEX idx_vessel_sensor_vessel_id ON vessel_sensor (vessel_id);
 CREATE INDEX idx_watering_prediction_vessel_id ON watering_prediction (vessel_id);
