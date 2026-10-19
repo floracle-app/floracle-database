@@ -253,7 +253,7 @@ CREATE TABLE watering_prediction (
     vessel_id UUID NOT NULL,
     prediction_type_id UUID,
     predicted_date DATE,
-    predicted_at TIMESTAMP,
+    predicted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     confidence DECIMAL,
     CONSTRAINT fk_watering_prediction_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE,
     CONSTRAINT fk_watering_prediction_type FOREIGN KEY (prediction_type_id) REFERENCES prediction_type(id) ON DELETE SET NULL
@@ -340,6 +340,7 @@ CREATE INDEX idx_vessel_plant_id ON vessel (plant_id);
 CREATE INDEX idx_plant_vessel_id ON plant (vessel_id);
 CREATE INDEX idx_vessel_sensor_vessel_id ON vessel_sensor (vessel_id);
 CREATE INDEX idx_watering_prediction_vessel_id ON watering_prediction (vessel_id);
+CREATE INDEX idx_watering_prediction_vessel_time ON watering_prediction (vessel_id, predicted_at DESC);
 CREATE INDEX idx_care_log_plant_id ON care_log (plant_id);
 CREATE INDEX idx_alert_plant_id ON alert (plant_id);
 
@@ -421,3 +422,24 @@ INSERT INTO zip_code (zip_code, latitude, longitude) VALUES
     ('94102', 37.7797, -122.41924),
     ('98101', 47.61129, -122.33454)
 ON CONFLICT (zip_code) DO NOTHING;
+
+-- Prediction Types Seed Data
+INSERT INTO prediction_type (id, name) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'WATERING'),
+    ('22222222-2222-2222-2222-222222222222', 'REPOTTING')
+ON CONFLICT (id) DO NOTHING;
+
+-- Care Action Types Seed Data
+INSERT INTO care_action_type (id, name, description) VALUES
+    ('33333333-3333-3333-3333-333333333333', 'WATERING', 'Water applied to vessel'),
+    ('44444444-4444-4444-4444-444444444444', 'FERTILIZING', 'Nutrients or fertilizer added'),
+    ('55555555-5555-5555-5555-555555555555', 'REPOTTING', 'Transferred to a new vessel'),
+    ('66666666-6666-6666-6666-666666666666', 'PRUNING', 'Leaves or stems trimmed')
+ON CONFLICT (id) DO NOTHING;
+
+-- Alert Types Seed Data
+INSERT INTO alert_type (id, name, severity, description) VALUES
+    ('77777777-7777-7777-7777-777777777777', 'LOW_MOISTURE', 'WARNING', 'Soil moisture has fallen below minimum safe threshold'),
+    ('88888888-8888-8888-8888-888888888888', 'HIGH_TEMP', 'CRITICAL', 'Ambient or soil temperature exceeds survival limit'),
+    ('99999999-9999-9999-9999-999999999999', 'LOW_LIGHT', 'INFO', 'Light exposure is inadequate for healthy growth')
+ON CONFLICT (id) DO NOTHING;
