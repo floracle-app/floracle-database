@@ -55,6 +55,8 @@ DROP TABLE IF EXISTS public.climate_readings CASCADE;
 
 -- Drop all singular tables
 DROP TABLE IF EXISTS public.zip_code CASCADE;
+DROP TABLE IF EXISTS public.vessel_alert CASCADE;
+DROP TABLE IF EXISTS public.suggestion CASCADE;
 DROP TABLE IF EXISTS public.alert CASCADE;
 DROP TABLE IF EXISTS public.alert_type CASCADE;
 DROP TABLE IF EXISTS public.care_log CASCADE;
@@ -229,7 +231,7 @@ CREATE TABLE alert_type (
     description VARCHAR(500)
 );
 
--- Alerts
+-- Alerts (legacy — kept for backward compatibility)
 CREATE TABLE alert (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plant_id UUID NOT NULL,
@@ -240,6 +242,34 @@ CREATE TABLE alert (
     CONSTRAINT fk_alert_plant FOREIGN KEY (plant_id) REFERENCES plant(id) ON DELETE CASCADE,
     CONSTRAINT fk_alert_type FOREIGN KEY (alert_type_id) REFERENCES alert_type(id) ON DELETE RESTRICT
 );
+
+-- Suggestions (care advice linked to an alert type — populated by AlertService)
+CREATE TABLE suggestion (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    alert_type VARCHAR(30) NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    body TEXT NOT NULL,
+    priority INT NOT NULL DEFAULT 1,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Vessel Alerts (the live alert log written by AlertService / AlertCheckJob)
+CREATE TABLE vessel_alert (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vessel_id UUID NOT NULL,
+    suggestion_id UUID,
+    type VARCHAR(30) NOT NULL,
+    severity VARCHAR(10) NOT NULL,
+    message VARCHAR(500) NOT NULL,
+    triggered_value DOUBLE PRECISION,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMPTZ,
+    CONSTRAINT fk_vessel_alert_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE,
+    CONSTRAINT fk_vessel_alert_suggestion FOREIGN KEY (suggestion_id) REFERENCES suggestion(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_vessel_alert_vessel_open ON vessel_alert (vessel_id) WHERE resolved_at IS NULL;
+CREATE INDEX idx_vessel_alert_created ON vessel_alert (created_at DESC);
 
 -- Prediction Types
 CREATE TABLE prediction_type (
@@ -437,11 +467,19 @@ INSERT INTO care_action_type (id, name, description) VALUES
     ('66666666-6666-6666-6666-666666666666', 'PRUNING', 'Leaves or stems trimmed')
 ON CONFLICT (id) DO NOTHING;
 
--- Alert Types Seed Data
+-- Alert Types Seed Data (must match AlertType enum in floracle-api)
 INSERT INTO alert_type (id, name, severity, description) VALUES
-    ('77777777-7777-7777-7777-777777777777', 'LOW_MOISTURE', 'WARNING', 'Soil moisture has fallen below minimum safe threshold'),
-    ('88888888-8888-8888-8888-888888888888', 'HIGH_TEMP', 'CRITICAL', 'Ambient or soil temperature exceeds survival limit'),
-    ('99999999-9999-9999-9999-999999999999', 'LOW_LIGHT', 'INFO', 'Light exposure is inadequate for healthy growth')
+    ('77777777-7777-7777-7777-777777777777', 'LOW_MOISTURE',         'WARNING',  'Soil moisture has fallen below minimum safe threshold'),
+    ('88888888-8888-8888-8888-888888888888', 'HIGH_MOISTURE',        'MEDIUM',   'Soil is too wet — risk of root rot'),
+    ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'RAPID_MOISTURE_DROP',  'MEDIUM',   'Soil moisture is dropping unusually fast'),
+    ('99999999-9999-9999-9999-999999999999', 'LOW_LIGHT',            'INFO',     'Light exposure is inadequate for healthy growth'),
+    ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'HIGH_LIGHT',           'MEDIUM',   'Too much direct light — risk of leaf burn'),
+    ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'LOW_TEMPERATURE',      'HIGH',     'Air temperature is too cold for this plant'),
+    ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'HIGH_TEMPERATURE',     'HIGH',     'Ambient or soil temperature exceeds survival limit'),
+    ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'LOW_HUMIDITY',         'LOW',      'Air is too dry for this plant species'),
+    ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'HIGH_HUMIDITY',        'LOW',      'Air is too humid — risk of fungal disease'),
+    ('00000000-0000-0000-0000-000000000001', 'SENSOR_OFFLINE',       'MEDIUM',   'No sensor readings received recently'),
+    ('00000000-0000-0000-0000-000000000002', 'AI_HEALTH_ALERT',      'INFO',     'AI plant health analysis flagged a potential issue from photo')
 ON CONFLICT (id) DO NOTHING;
 
 
