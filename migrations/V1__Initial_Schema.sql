@@ -55,6 +55,8 @@ DROP TABLE IF EXISTS public.climate_readings CASCADE;
 
 -- Drop all singular tables
 DROP TABLE IF EXISTS public.zip_code CASCADE;
+DROP TABLE IF EXISTS public.vessel_alert CASCADE;
+DROP TABLE IF EXISTS public.suggestion CASCADE;
 DROP TABLE IF EXISTS public.alert CASCADE;
 DROP TABLE IF EXISTS public.alert_type CASCADE;
 DROP TABLE IF EXISTS public.care_log CASCADE;
@@ -62,13 +64,14 @@ DROP TABLE IF EXISTS public.care_action_type CASCADE;
 DROP TABLE IF EXISTS public.watering_prediction CASCADE;
 DROP TABLE IF EXISTS public.prediction_type CASCADE;
 DROP TABLE IF EXISTS public.plant CASCADE;
+DROP TABLE IF EXISTS public.vessel_data CASCADE;
+DROP TABLE IF EXISTS public.zone_data CASCADE;
 DROP TABLE IF EXISTS public.vessel_sensor CASCADE;
 DROP TABLE IF EXISTS public.zone_sensor CASCADE;
 DROP TABLE IF EXISTS public.vessel CASCADE;
 DROP TABLE IF EXISTS public.zone CASCADE;
 DROP TABLE IF EXISTS public."user" CASCADE;
 DROP TABLE IF EXISTS public.climate CASCADE;
-DROP TABLE IF EXISTS public.zone_data CASCADE;
 
 -- Drop any lingering plural tables
 DROP TABLE IF EXISTS public.zip_codes CASCADE;
@@ -229,7 +232,7 @@ CREATE TABLE alert_type (
     description VARCHAR(500)
 );
 
--- Alerts
+-- Alerts (legacy reference table)
 CREATE TABLE alert (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plant_id UUID NOT NULL,
@@ -240,6 +243,60 @@ CREATE TABLE alert (
     CONSTRAINT fk_alert_plant FOREIGN KEY (plant_id) REFERENCES plant(id) ON DELETE CASCADE,
     CONSTRAINT fk_alert_type FOREIGN KEY (alert_type_id) REFERENCES alert_type(id) ON DELETE RESTRICT
 );
+
+-- Suggestions (care advice linked to an alert type — populated by AlertService)
+CREATE TABLE suggestion (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    alert_type VARCHAR(30) NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    body TEXT NOT NULL,
+    priority INT NOT NULL DEFAULT 1,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT suggestion_alert_type_title_key UNIQUE (alert_type, title)
+);
+CREATE INDEX idx_suggestion_type ON suggestion (alert_type, priority);
+
+-- Vessel Alerts (the live alert log written by AlertService / AlertCheckJob)
+CREATE TABLE vessel_alert (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vessel_id UUID NOT NULL,
+    suggestion_id UUID,
+    type VARCHAR(30) NOT NULL,
+    severity VARCHAR(10) NOT NULL,
+    message VARCHAR(255) NOT NULL,
+    triggered_value DOUBLE PRECISION,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMPTZ,
+    CONSTRAINT fk_vessel_alert_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE,
+    CONSTRAINT fk_vessel_alert_suggestion FOREIGN KEY (suggestion_id) REFERENCES suggestion(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_vessel_alert_vessel_open ON vessel_alert (vessel_id, type) WHERE (resolved_at IS NULL);
+CREATE INDEX idx_vessel_alert_created ON vessel_alert (created_at DESC);
+
+-- Vessel Data (telemetry records per vessel with composite key, matching Spring Boot VesselData)
+CREATE TABLE vessel_data (
+    vessel_id UUID NOT NULL,
+    val_timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    soil_temperature DOUBLE PRECISION,
+    raw_moisture INTEGER,
+    moisture_percent INTEGER,
+    PRIMARY KEY (vessel_id, val_timestamp),
+    CONSTRAINT fk_vessel_data_vessel FOREIGN KEY (vessel_id) REFERENCES vessel(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_vessel_data_ts ON vessel_data (vessel_id, val_timestamp DESC);
+
+-- Zone Data (telemetry records per zone with composite key, matching Spring Boot ZoneData)
+CREATE TABLE zone_data (
+    zone_id UUID NOT NULL,
+    val_timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ambient_temperature DOUBLE PRECISION,
+    ambient_humidity DOUBLE PRECISION,
+    lux DOUBLE PRECISION,
+    PRIMARY KEY (zone_id, val_timestamp),
+    CONSTRAINT fk_zone_data_zone FOREIGN KEY (zone_id) REFERENCES zone(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_zone_data_ts ON zone_data (zone_id, val_timestamp DESC);
 
 -- Prediction Types
 CREATE TABLE prediction_type (
@@ -408,6 +465,7 @@ INSERT INTO zip_code (zip_code, latitude, longitude) VALUES
     ('11375', 40.72092, -73.84611),
     ('11432', 40.71533, -73.79306),
     ('11501', 40.74634, -73.6389),
+    ('11717', 40.78180, -73.23870),
     ('11790', 40.90681, -73.12758),
     ('14201', 42.89668, -78.88697),
     ('19102', 39.95289, -75.16548),
@@ -437,11 +495,19 @@ INSERT INTO care_action_type (id, name, description) VALUES
     ('66666666-6666-6666-6666-666666666666', 'PRUNING', 'Leaves or stems trimmed')
 ON CONFLICT (id) DO NOTHING;
 
--- Alert Types Seed Data
+-- Alert Types Seed Data (must match AlertType enum in floracle-api)
 INSERT INTO alert_type (id, name, severity, description) VALUES
-    ('77777777-7777-7777-7777-777777777777', 'LOW_MOISTURE', 'WARNING', 'Soil moisture has fallen below minimum safe threshold'),
-    ('88888888-8888-8888-8888-888888888888', 'HIGH_TEMP', 'CRITICAL', 'Ambient or soil temperature exceeds survival limit'),
-    ('99999999-9999-9999-9999-999999999999', 'LOW_LIGHT', 'INFO', 'Light exposure is inadequate for healthy growth')
+    ('77777777-7777-7777-7777-777777777777', 'LOW_MOISTURE',         'WARNING',  'Soil moisture has fallen below minimum safe threshold'),
+    ('88888888-8888-8888-8888-888888888888', 'HIGH_MOISTURE',        'MEDIUM',   'Soil is too wet — risk of root rot'),
+    ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'RAPID_MOISTURE_DROP',  'MEDIUM',   'Soil moisture is dropping unusually fast'),
+    ('99999999-9999-9999-9999-999999999999', 'LOW_LIGHT',            'INFO',     'Light exposure is inadequate for healthy growth'),
+    ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'HIGH_LIGHT',           'MEDIUM',   'Too much direct light — risk of leaf burn'),
+    ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'LOW_TEMPERATURE',      'HIGH',     'Air temperature is too cold for this plant'),
+    ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'HIGH_TEMPERATURE',     'HIGH',     'Ambient or soil temperature exceeds survival limit'),
+    ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'LOW_HUMIDITY',         'LOW',      'Air is too dry for this plant species'),
+    ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'HIGH_HUMIDITY',        'LOW',      'Air is too humid — risk of fungal disease'),
+    ('00000000-0000-0000-0000-000000000001', 'SENSOR_OFFLINE',       'MEDIUM',   'No sensor readings received recently'),
+    ('00000000-0000-0000-0000-000000000002', 'AI_HEALTH_ALERT',      'INFO',     'AI plant health analysis flagged a potential issue from photo')
 ON CONFLICT (id) DO NOTHING;
 
 
